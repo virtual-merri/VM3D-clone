@@ -12,4 +12,4 @@ The current Virtual Merri-bek 3D application is maintained in **`VM3D-clone.html
 
 Use GitHub commit history to track routine edits to `VM3D-clone.html`. Only copy a version into `archive/` when it represents a useful milestone or known-good fallback.
 
-Live application: https://virtual-merri.github.io/VM3D-clone/VM3D-clone.html
+Live application: https://virtual-merri.github.io/VM3D-clone
