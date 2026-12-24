@@ -2213,11 +2213,42 @@ $('screenshotBtn').addEventListener('click',async()=>{try{if(!view?.ready)throw 
   $("focusImportedModelBtn")?.addEventListener("click",()=>{if(!view||!importedModelGraphic){importedStatus("Import a model first.",true);return;}const origin=importedModelGraphic.geometry&&importedModelGraphic.geometry.origin;if(origin)view.goTo({target:origin,tilt:65,zoom:Math.max(view.zoom||17,17)}).catch(()=>{});else view.goTo(importedModelGraphic).catch(()=>{});});
   $("removeImportedModelBtn")?.addEventListener("click",()=>{if(importedModelGraphic&&importedModelLayer)importedModelLayer.remove(importedModelGraphic);if(importedTransformVM){importedTransformVM.destroy();importedTransformVM=null;}importedModelGraphic=null;importedStatus("Imported model removed from the scene.");});
   const saveBlob=(blob,name)=>{const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);};
+  // Export placement for the existing WGS84 Global Scene workflow. Coordinates in this
+  // sidecar describe the ArcGIS mesh origin; they are not Import 3D Objects offsets.
   const placementMetadata=async graphic=>{
     const origin=graphic.geometry?.origin;if(!origin)throw new Error("The model's geographic origin is unavailable.");
     await projection.load();const wgs=projection.project(origin,new SpatialReference({wkid:4326}));const mga=projection.project(origin,new SpatialReference({wkid:7855}));
     if(!wgs||!mga)throw new Error("Could not calculate WGS84 and GDA2020 / MGA Zone 55 coordinates.");
-    return {name:graphic.attributes?.name||"Development model",format:"GLB",exportedAt:new Date().toISOString(),placement:{horizontalCoordinateSystem:"GDA2020 / MGA Zone 55 (EPSG:7855)",verticalUnits:"metres",latitude:wgs.latitude,longitude:wgs.longitude,elevationMetres:origin.z,x_mga55:mga.x,y_mga55:mga.y,z_mga55:mga.z},arcgisPro:{targetSpatialReference:"GDA2020 / MGA Zone 55 (EPSG:7855)",workflow:"Import the GLB as a 3D Object in ArcGIS Pro, set its coordinate system to GDA2020 / MGA Zone 55 and apply the supplied X/Y/Z placement if required. Verify alignment against local GIS data, then share the 3D Object layer as a Scene Layer Package (SLPK)."},originalFile:graphic.__workspaceOriginalFileName||null};
+    const latitude=Number(wgs.latitude),longitude=Number(wgs.longitude),elevationMetres=Number(origin.z);
+    if(![latitude,longitude,elevationMetres].every(Number.isFinite))throw new Error("The model origin could not be converted to valid WGS84 coordinates.");
+    return {
+      name:graphic.attributes?.name||"Development model",
+      format:"GLB",
+      exportedAt:new Date().toISOString(),
+      placement:{
+        horizontalCoordinateSystem:"WGS 1984 (EPSG:4326)",
+        verticalUnits:"metres",
+        latitude,longitude,elevationMetres,
+        wgs84:{latitude,longitude,elevationMetres},
+        secondaryProjectedCoordinates:{
+          horizontalCoordinateSystem:"GDA2020 / MGA Zone 55 (EPSG:7855)",
+          x_mga55:Number(mga.x),y_mga55:Number(mga.y),z_mga55:Number(mga.z)
+        }
+      },
+      arcgisPro:{
+        targetSpatialReference:"WGS 1984 (EPSG:4326)",
+        sceneType:"Global Scene",
+        workflow:[
+          "Use the GLB and this JSON sidecar together. The latitude, longitude and elevation describe the geographic origin of the exported ArcGIS mesh.",
+          "For the existing WGS 1984 Global Scene, use WGS 1984 (EPSG:4326) as the horizontal coordinate system when the import workflow asks for a coordinate system.",
+          "Do not enter the latitude/longitude or MGA easting/northing values as XY offsets. Import 3D Objects XY Offset and Elevation Offset are translations, not absolute placement coordinates.",
+          "If Import 3D Objects does not provide a way to assign the model origin from the sidecar, first import the GLB without offsets and verify its position. Use the sidecar coordinates to georeference/place the resulting 3D Object feature, rather than treating them as offsets.",
+          "Check alignment against trusted WGS 1984 reference data in the Global Scene before creating 3D Object Scene Layer Content and sharing the resulting SLPK."
+        ],
+        important:"The sidecar records the mesh origin. It does not claim that the GLB file itself contains WGS 1984 coordinates. Confirm the imported feature location in ArcGIS Pro before packaging."
+      },
+      originalFile:graphic.__workspaceOriginalFileName||null
+    };
   };
   $("exportImportedModelBtn")?.addEventListener("click",async()=>{const b=$("exportImportedModelBtn");try{
     if(!importedModelGraphic)throw new Error("Import a model first.");b.disabled=true;importedStatus("Exporting the current placed mesh as GLB…");
